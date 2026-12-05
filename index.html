@@ -1,0 +1,1293 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>3D Кубик Рубика — Симулятор</title>
+    <!-- Tailwind CSS для адаптивного и чистого интерфейса -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js r128 и OrbitControls через надежный CDN -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <!-- Google Fonts: Inter и JetBrains Mono для таймера -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background: radial-gradient(circle at 50% 40%, #1e293b 0%, #0f172a 60%, #020617 100%);
+            color: #f8fafc;
+            height: 100vh;
+            width: 100vw;
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            z-index: 1;
+            touch-action: none;
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            outline: none;
+        }
+
+        /* Эффект матового стекла (Glassmorphism) */
+        .glass-panel {
+            background: rgba(15, 23, 42, 0.65);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+        }
+
+        .glass-btn {
+            background: rgba(30, 41, 59, 0.75);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            transition: all 0.18s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        .glass-btn:hover:not(:disabled) {
+            background: rgba(51, 65, 85, 0.9);
+            border-color: rgba(255, 255, 255, 0.25);
+            transform: translateY(-1px);
+        }
+
+        .glass-btn:active:not(:disabled) {
+            transform: translateY(1px) scale(0.97);
+        }
+
+        .glass-btn:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+        }
+
+        .mono-font {
+            font-family: 'JetBrains Mono', monospace;
+            font-variant-numeric: tabular-nums;
+        }
+
+        /* Анимация появления модального окна */
+        @keyframes modalPop {
+            0% { opacity: 0; transform: scale(0.9) translateY(10px); }
+            100% { opacity: 1; transform: scale(1) translateY(0); }
+        }
+
+        .modal-animate {
+            animation: modalPop 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+
+        /* Скрытие скроллбара для панели кнопок */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Контейнер для 3D сцены -->
+    <div id="canvas-container"></div>
+
+    <!-- Верхняя панель: Статистика, Таймер и Статус -->
+    <header class="fixed top-0 left-0 right-0 z-10 p-3 sm:p-4 pointer-events-none flex flex-col items-center gap-2">
+        <div class="w-full max-w-4xl flex items-center justify-between gap-2 pointer-events-auto">
+            
+            <!-- Логотип и статус -->
+            <div class="glass-panel rounded-2xl px-3.5 py-2 flex items-center gap-2.5">
+                <div class="w-3 h-3 rounded-full bg-emerald-400 shadow-[0_0_10px_#34d399]" id="status-dot"></div>
+                <div>
+                    <h1 class="text-sm sm:text-base font-bold tracking-tight leading-none text-white">Кубик 3D</h1>
+                    <p id="status-text" class="text-[11px] text-slate-400 mt-0.5 leading-none">Собран</p>
+                </div>
+            </div>
+
+            <!-- Таймер и Счетчик ходов -->
+            <div class="glass-panel rounded-2xl px-4 py-2 flex items-center gap-4 sm:gap-6">
+                <div class="text-center">
+                    <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Время</div>
+                    <div id="timer-display" class="mono-font text-lg sm:text-2xl font-bold text-white leading-tight">00:00.00</div>
+                </div>
+                <div class="h-7 w-[1px] bg-white/10"></div>
+                <div class="text-center">
+                    <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Ходы</div>
+                    <div id="moves-display" class="mono-font text-lg sm:text-2xl font-bold text-sky-400 leading-tight">0</div>
+                </div>
+                <div class="hidden sm:block h-7 w-[1px] bg-white/10"></div>
+                <div class="hidden sm:block text-center">
+                    <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Рекорд</div>
+                    <div id="best-display" class="mono-font text-lg sm:text-xl font-bold text-amber-400 leading-tight">--:--.--</div>
+                </div>
+            </div>
+
+            <!-- Кнопки звука и справки -->
+            <div class="flex items-center gap-2">
+                <button id="btn-center-view" title="Центрировать вид" class="glass-btn w-10 h-10 sm:w-11 sm:h-11 rounded-2xl flex items-center justify-center text-slate-200">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <circle cx="12" cy="12" r="3"/>
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 2v3m0 14v3M2 12h3m14 0h3"/>
+                    </svg>
+                </button>
+                <button id="btn-sound" title="Звук" class="glass-btn w-10 h-10 sm:w-11 sm:h-11 rounded-2xl flex items-center justify-center text-slate-200">
+                    <!-- Иконка звука (вкл) -->
+                    <svg id="icon-sound-on" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5zM15.54 8.46a5 5 0 010 7.07M19.07 4.93a10 10 0 010 14.14"/>
+                    </svg>
+                    <!-- Иконка звука (выкл) -->
+                    <svg id="icon-sound-off" class="w-5 h-5 hidden text-slate-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5zM23 9l-6 6M17 9l6 6"/>
+                    </svg>
+                </button>
+                <button id="btn-help" title="Управление" class="glass-btn w-10 h-10 sm:w-11 sm:h-11 rounded-2xl flex items-center justify-center text-slate-200 font-bold text-base">
+                    ?
+                </button>
+            </div>
+        </div>
+
+        <!-- Всплывающее уведомление (Toast) вместо alert() -->
+        <div id="toast-msg" class="opacity-0 transition-opacity duration-300 glass-panel px-4 py-1.5 rounded-full text-xs font-medium text-sky-300 border-sky-500/30">
+            Сообщение
+        </div>
+    </header>
+
+    <!-- Нижняя панель управления -->
+    <footer class="fixed bottom-0 left-0 right-0 z-10 p-3 sm:p-4 pointer-events-none flex flex-col items-center gap-2.5">
+        
+        <!-- Сворачиваемая панель ручных поворотов (U, D, L, R, F, B) -->
+        <div id="manual-controls-wrapper" class="w-full max-w-xl pointer-events-auto transition-all duration-300">
+            <div class="glass-panel rounded-2xl p-2.5">
+                <div class="flex items-center justify-between px-1 mb-2">
+                    <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Повороты граней</span>
+                    <button id="btn-toggle-pad" class="text-xs text-sky-400 hover:text-sky-300 font-medium px-2 py-0.5 rounded-lg bg-sky-500/10">
+                        Свернуть
+                    </button>
+                </div>
+                <div id="manual-pad-grid" class="grid grid-cols-6 gap-1.5 sm:gap-2">
+                    <!-- По часовой -->
+                    <button data-move="U" class="move-btn glass-btn py-2 rounded-xl font-bold text-sm text-white">U</button>
+                    <button data-move="D" class="move-btn glass-btn py-2 rounded-xl font-bold text-sm text-yellow-300">D</button>
+                    <button data-move="L" class="move-btn glass-btn py-2 rounded-xl font-bold text-sm text-orange-400">L</button>
+                    <button data-move="R" class="move-btn glass-btn py-2 rounded-xl font-bold text-sm text-red-400">R</button>
+                    <button data-move="F" class="move-btn glass-btn py-2 rounded-xl font-bold text-sm text-emerald-400">F</button>
+                    <button data-move="B" class="move-btn glass-btn py-2 rounded-xl font-bold text-sm text-blue-400">B</button>
+                    <!-- Против часовой -->
+                    <button data-move="U'" class="move-btn glass-btn py-2 rounded-xl font-bold text-sm text-white/80">U'</button>
+                    <button data-move="D'" class="move-btn glass-btn py-2 rounded-xl font-bold text-sm text-yellow-300/80">D'</button>
+                    <button data-move="L'" class="move-btn glass-btn py-2 rounded-xl font-bold text-sm text-orange-400/80">L'</button>
+                    <button data-move="R'" class="move-btn glass-btn py-2 rounded-xl font-bold text-sm text-red-400/80">R'</button>
+                    <button data-move="F'" class="move-btn glass-btn py-2 rounded-xl font-bold text-sm text-emerald-400/80">F'</button>
+                    <button data-move="B'" class="move-btn glass-btn py-2 rounded-xl font-bold text-sm text-blue-400/80">B'</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Главные кнопки действий -->
+        <div class="w-full max-w-2xl glass-panel rounded-2xl p-2 pointer-events-auto flex items-center justify-between gap-1.5 sm:gap-2">
+            <button id="btn-scramble" class="flex-1 bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-white font-semibold py-2.5 px-3 rounded-xl shadow-lg shadow-sky-500/20 transition-all active:scale-95 flex items-center justify-center gap-1.5 text-xs sm:text-sm">
+                <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+                </svg>
+                <span>Перемешать</span>
+            </button>
+
+            <button id="btn-undo" class="glass-btn py-2.5 px-3 rounded-xl font-medium text-xs sm:text-sm text-slate-200 flex items-center justify-center gap-1.5" title="Отменить ход (Ctrl+Z)">
+                <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6"/>
+                </svg>
+                <span class="hidden sm:inline">Отмена</span>
+            </button>
+
+            <button id="btn-solve" class="glass-btn py-2.5 px-3 rounded-xl font-medium text-xs sm:text-sm text-emerald-300 border-emerald-500/20 flex items-center justify-center gap-1.5" title="Автоматическая сборка">
+                <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z"/>
+                </svg>
+                <span>Собрать</span>
+            </button>
+
+            <button id="btn-pause" class="glass-btn py-2.5 px-3 rounded-xl font-medium text-xs sm:text-sm text-amber-300 flex items-center justify-center gap-1.5" title="Пауза таймера">
+                <svg id="icon-pause" class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M10 9v6m4-6v6"/>
+                </svg>
+                <svg id="icon-play" class="w-4 h-4 shrink-0 hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"/>
+                </svg>
+            </button>
+
+            <button id="btn-reset" class="glass-btn py-2.5 px-3 rounded-xl font-medium text-xs sm:text-sm text-rose-300 flex items-center justify-center gap-1.5" title="Сбросить кубик">
+                <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+                </svg>
+                <span class="hidden sm:inline">Сброс</span>
+            </button>
+        </div>
+    </footer>
+
+    <!-- Модальное окно победы -->
+    <div id="victory-modal" class="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm hidden items-center justify-center p-4">
+        <div class="glass-panel modal-animate max-w-sm w-full rounded-3xl p-6 text-center border border-emerald-500/30 shadow-2xl">
+            <div class="w-16 h-16 mx-auto mb-4 rounded-2xl bg-gradient-to-tr from-emerald-500 to-teal-400 flex items-center justify-center shadow-lg shadow-emerald-500/30 text-3xl">
+                🏆
+            </div>
+            <h2 class="text-2xl font-bold text-white mb-1">Кубик собран!</h2>
+            <p id="victory-subtitle" class="text-sm text-slate-400 mb-5">Отличная работа!</p>
+
+            <div class="grid grid-cols-2 gap-3 mb-5">
+                <div class="bg-slate-900/70 rounded-2xl p-3 border border-white/5">
+                    <div class="text-[11px] uppercase text-slate-400 font-semibold">Итоговое время</div>
+                    <div id="victory-time" class="mono-font text-xl font-bold text-white mt-0.5">00:00.00</div>
+                </div>
+                <div class="bg-slate-900/70 rounded-2xl p-3 border border-white/5">
+                    <div class="text-[11px] uppercase text-slate-400 font-semibold">Количество ходов</div>
+                    <div id="victory-moves" class="mono-font text-xl font-bold text-sky-400 mt-0.5">0</div>
+                </div>
+            </div>
+
+            <div class="bg-amber-500/10 border border-amber-500/20 rounded-xl py-2 px-3 mb-6 flex items-center justify-between text-xs">
+                <span class="text-amber-200/80 font-medium">Лучший рекорд:</span>
+                <span id="victory-best" class="mono-font font-bold text-amber-400">00:00.00</span>
+            </div>
+
+            <div class="flex gap-2.5">
+                <button id="btn-close-victory" class="glass-btn py-3 px-3.5 rounded-xl font-semibold text-sm text-slate-300">
+                    Закрыть
+                </button>
+                <button id="btn-share-result" class="glass-btn py-3 px-3.5 rounded-xl font-semibold text-sm text-sky-300 border-sky-500/30 flex items-center justify-center gap-1.5">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z"/>
+                    </svg>
+                    <span>Поделиться</span>
+                </button>
+                <button id="btn-play-again" class="flex-1 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white font-semibold py-3 rounded-xl shadow-lg shadow-emerald-500/25 transition-all active:scale-95 text-sm">
+                    Еще раз
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Модальное окно инструкции -->
+    <div id="help-modal" class="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm hidden items-center justify-center p-4">
+        <div class="glass-panel modal-animate max-w-md w-full rounded-3xl p-6 border border-white/15 shadow-2xl">
+            <div class="flex items-center justify-between mb-4">
+                <h2 class="text-lg font-bold text-white">Как управлять</h2>
+                <button id="btn-close-help" class="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-slate-300">✕</button>
+            </div>
+            <ul class="space-y-3 text-sm text-slate-300">
+                <li class="flex items-start gap-2.5">
+                    <span class="bg-sky-500/20 text-sky-400 font-bold px-2 py-0.5 rounded text-xs mt-0.5">Слой (ЛКМ / 1 палец)</span>
+                    <span>Потяните по грани кубика, чтобы повернуть нужный слой в 3D.</span>
+                </li>
+                <li class="flex items-start gap-2.5">
+                    <span class="bg-purple-500/20 text-purple-400 font-bold px-2 py-0.5 rounded text-xs mt-0.5">Камера 360°</span>
+                    <span>Тяните за пустой фон, правой кнопкой мыши, двумя пальцами или стрелками клавиатуры, чтобы осмотреть все 6 сторон.</span>
+                </li>
+                <li class="flex items-start gap-2.5">
+                    <span class="bg-indigo-500/20 text-indigo-400 font-bold px-2 py-0.5 rounded text-xs mt-0.5">Клавиатура</span>
+                    <span>Клавиши <b class="text-white">U, D, L, R, F, B</b> вращают грани (+ <b class="text-white">Shift</b> против часовой), <b class="text-white">Ctrl+Z</b> — отмена.</span>
+                </li>
+                <li class="flex items-start gap-2.5">
+                    <span class="bg-emerald-500/20 text-emerald-400 font-bold px-2 py-0.5 rounded text-xs mt-0.5">Таймер</span>
+                    <span>Нажмите <b>«Перемешать»</b>. Таймер автоматически запустится при вашем первом ходе и остановится после сборки!</span>
+                </li>
+            </ul>
+            <button id="btn-ok-help" class="w-full mt-6 bg-sky-600 hover:bg-sky-500 text-white font-semibold py-2.5 rounded-xl transition-colors text-sm">
+                Понятно
+            </button>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * 3D СИМУЛЯТОР КУБИКА РУБИКА
+         * Оптимизированная архитектура: переиспользование геометрии/материалов,
+         * плавная интерполяция, точный Raycasting и синтез звука через Web Audio API.
+         */
+        window.onload = function () {
+            // --- 1. ЗВУКОВОЙ ДВИЖОК (Web Audio API без внешних файлов) ---
+            class SoundFX {
+                constructor() {
+                    this.enabled = true;
+                    this.ctx = null;
+                }
+
+                init() {
+                    if (!this.ctx) {
+                        const AudioContext = window.AudioContext || window.webkitAudioContext;
+                        if (AudioContext) {
+                            this.ctx = new AudioContext();
+                        }
+                    }
+                    if (this.ctx && this.ctx.state === 'suspended') {
+                        this.ctx.resume();
+                    }
+                }
+
+                playClick(pitchMultiplier = 1.0) {
+                    if (!this.enabled) return;
+                    this.init();
+                    if (!this.ctx) return;
+
+                    const now = this.ctx.currentTime;
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+
+                    // Короткий механический щелчок пластика
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(220 * pitchMultiplier, now);
+                    osc.frequency.exponentialRampToValueAtTime(55, now + 0.045);
+
+                    gain.gain.setValueAtTime(0.18, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+
+                    osc.start(now);
+                    osc.stop(now + 0.05);
+                }
+
+                playWin() {
+                    if (!this.enabled) return;
+                    this.init();
+                    if (!this.ctx) return;
+
+                    const notes = [523.25, 659.25, 783.99, 1046.50]; // C5, E5, G5, C6
+                    notes.forEach((freq, i) => {
+                        const now = this.ctx.currentTime + i * 0.09;
+                        const osc = this.ctx.createOscillator();
+                        const gain = this.ctx.createGain();
+                        osc.type = 'sine';
+                        osc.frequency.setValueAtTime(freq, now);
+                        gain.gain.setValueAtTime(0.15, now);
+                        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+                        osc.connect(gain);
+                        gain.connect(this.ctx.destination);
+                        osc.start(now);
+                        osc.stop(now + 0.36);
+                    });
+                }
+            }
+
+            const sound = new SoundFX();
+
+            // --- 2. НАСТРОЙКА THREE.JS СЦЕНЫ ---
+            const container = document.getElementById('canvas-container');
+            const scene = new THREE.Scene();
+
+            const DEFAULT_CAM_POS = new THREE.Vector3(5.2, 4.4, 6.0);
+            const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 100);
+            camera.position.copy(DEFAULT_CAM_POS);
+
+            const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2)); // Оптимизация для Retina экранов
+            renderer.outputEncoding = THREE.sRGBEncoding;
+            container.appendChild(renderer.domElement);
+
+            // Плавное управление камерой на 360° вокруг кубика
+            const controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.07;
+            controls.enablePan = false;
+            controls.minDistance = 4.2;
+            controls.maxDistance = 16;
+            controls.minPolarAngle = 0.05;
+            controls.maxPolarAngle = Math.PI - 0.05; // Позволяет свободно заглядывать снизу
+            controls.mouseButtons = {
+                LEFT: THREE.MOUSE.ROTATE,
+                MIDDLE: THREE.MOUSE.DOLLY,
+                RIGHT: THREE.MOUSE.ROTATE
+            };
+            controls.touches = {
+                ONE: THREE.TOUCH.ROTATE,
+                TWO: THREE.TOUCH.DOLLY_ROTATE
+            };
+
+            let cameraResetActive = false;
+
+            // --- 3. ОСВЕЩЕНИЕ И ГЕОМЕТРИЯ КУБИКА ---
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.72);
+            scene.add(ambientLight);
+
+            const dirLight1 = new THREE.DirectionalLight(0xffffff, 0.75);
+            dirLight1.position.set(10, 15, 12);
+            scene.add(dirLight1);
+
+            const dirLight2 = new THREE.DirectionalLight(0x93c5fd, 0.45);
+            dirLight2.position.set(-10, -12, -10);
+            scene.add(dirLight2);
+
+            // Классическая цветовая схема (WCA)
+            const COLORS = {
+                U: 0xffffff, // Верх — Белый
+                D: 0xffd500, // Низ — Желтый
+                R: 0xdc2626, // Право — Красный
+                L: 0xf97316, // Лево — Оранжевый
+                F: 0x16a34a, // Перед — Зеленый
+                B: 0x2563eb, // Зад — Синий
+                CORE: 0x111827 // Внутренний черный пластик
+            };
+
+            // Переиспользуемая геометрия со скругленными краями (или аккуратной фаской)
+            function createRoundedBoxGeometry(size, radius, smoothness) {
+                const shape = new THREE.Shape();
+                const eps = 0.00001;
+                const r = radius - eps;
+                shape.absarc(eps, eps, eps, -Math.PI / 2, -Math.PI, true);
+                shape.absarc(eps, size - r * 2, eps, Math.PI, Math.PI / 2, true);
+                shape.absarc(size - r * 2, size - r * 2, eps, Math.PI / 2, 0, true);
+                shape.absarc(size - r * 2, eps, eps, 0, -Math.PI / 2, true);
+
+                const geometry = new THREE.ExtrudeBufferGeometry(shape, {
+                    depth: size - radius * 2,
+                    bevelEnabled: true,
+                    bevelSegments: smoothness * 2,
+                    steps: 1,
+                    bevelSize: r,
+                    bevelThickness: radius,
+                    curveSegments: smoothness
+                });
+                geometry.center();
+                return geometry;
+            }
+
+            // Создаем единую геометрию для всех 27 мини-кубиков и наклеек
+            const CUBIE_SIZE = 0.96;
+            const coreGeometry = createRoundedBoxGeometry(CUBIE_SIZE, 0.08, 3);
+            const stickerGeometry = new THREE.PlaneGeometry(0.82, 0.82);
+
+            // Кэш материалов (оптимизация памяти и draw calls)
+            const coreMaterial = new THREE.MeshStandardMaterial({
+                color: COLORS.CORE,
+                roughness: 0.45,
+                metalness: 0.1
+            });
+
+            const stickerMaterials = {};
+            Object.keys(COLORS).forEach(key => {
+                if (key !== 'CORE') {
+                    stickerMaterials[key] = new THREE.MeshStandardMaterial({
+                        color: COLORS[key],
+                        roughness: 0.22,
+                        metalness: 0.05
+                    });
+                }
+            });
+
+            const cubies = [];
+            const cubeGroup = new THREE.Group();
+            scene.add(cubeGroup);
+
+            // Вспомогательная группа для анимации вращения одного слоя
+            const pivot = new THREE.Group();
+            scene.add(pivot);
+
+            // --- 4. СОСТОЯНИЕ ИГРЫ, ОПРЕДЕЛЕНИЯ ХОДОВ И СОЗДАНИЕ КУБИКОВ ---
+            const STATE = {
+                IDLE: 'IDLE',
+                SCRAMBLING: 'SCRAMBLING',
+                READY: 'READY',
+                PLAYING: 'PLAYING',
+                PAUSED: 'PAUSED',
+                SOLVING: 'SOLVING'
+            };
+
+            const MOVE_DEFS = {
+                U: { axis: 'y', layer: 1, angle: -Math.PI / 2 },
+                "U'": { axis: 'y', layer: 1, angle: Math.PI / 2 },
+                D: { axis: 'y', layer: -1, angle: Math.PI / 2 },
+                "D'": { axis: 'y', layer: -1, angle: -Math.PI / 2 },
+                R: { axis: 'x', layer: 1, angle: -Math.PI / 2 },
+                "R'": { axis: 'x', layer: 1, angle: Math.PI / 2 },
+                L: { axis: 'x', layer: -1, angle: Math.PI / 2 },
+                "L'": { axis: 'x', layer: -1, angle: -Math.PI / 2 },
+                F: { axis: 'z', layer: 1, angle: -Math.PI / 2 },
+                "F'": { axis: 'z', layer: 1, angle: Math.PI / 2 },
+                B: { axis: 'z', layer: -1, angle: Math.PI / 2 },
+                "B'": { axis: 'z', layer: -1, angle: -Math.PI / 2 }
+            };
+
+            let gameState = STATE.IDLE;
+            const moveQueue = [];
+            const moveHistory = [];
+            let moveCount = 0;
+            let elapsedTime = 0;
+            let lastTimerTick = performance.now();
+            let isAnimating = false;
+            let currentMove = null;
+            let animProgress = 0;
+
+            function getInverseMove(notation) {
+                if (!notation || notation === 'MID') return null;
+                return notation.endsWith("'") ? notation.slice(0, -1) : notation + "'";
+            }
+
+            function addSticker(cubie, matKey, pos, rot) {
+                const mat = stickerMaterials[matKey];
+                if (!mat) return;
+                const sticker = new THREE.Mesh(stickerGeometry, mat);
+                sticker.position.set(pos[0], pos[1], pos[2]);
+                sticker.rotation.set(rot[0], rot[1], rot[2]);
+                cubie.add(sticker);
+            }
+
+            function buildCubies() {
+                const offset = CUBIE_SIZE / 2 + 0.004;
+                for (let x = -1; x <= 1; x++) {
+                    for (let y = -1; y <= 1; y++) {
+                        for (let z = -1; z <= 1; z++) {
+                            const cubie = new THREE.Mesh(coreGeometry, coreMaterial);
+                            cubie.position.set(x, y, z);
+                            cubie.userData.homePos = new THREE.Vector3(x, y, z);
+
+                            if (x === 1) addSticker(cubie, 'R', [offset, 0, 0], [0, Math.PI / 2, 0]);
+                            if (x === -1) addSticker(cubie, 'L', [-offset, 0, 0], [0, -Math.PI / 2, 0]);
+                            if (y === 1) addSticker(cubie, 'U', [0, offset, 0], [-Math.PI / 2, 0, 0]);
+                            if (y === -1) addSticker(cubie, 'D', [0, -offset, 0], [Math.PI / 2, 0, 0]);
+                            if (z === 1) addSticker(cubie, 'F', [0, 0, offset], [0, 0, 0]);
+                            if (z === -1) addSticker(cubie, 'B', [0, 0, -offset], [0, Math.PI, 0]);
+
+                            cubeGroup.add(cubie);
+                            cubies.push(cubie);
+                        }
+                    }
+                }
+            }
+
+            buildCubies();
+
+            function enqueueMove(notation, options = {}) {
+                const def = MOVE_DEFS[notation];
+                if (!def) return;
+                moveQueue.push({
+                    notation,
+                    axis: def.axis,
+                    layer: def.layer,
+                    angle: def.angle,
+                    duration: options.duration ?? 0.2,
+                    isScramble: Boolean(options.isScramble),
+                    isUndo: Boolean(options.isUndo),
+                    isAutoSolve: Boolean(options.isAutoSolve)
+                });
+            }
+
+            // Старт следующего хода из очереди
+            function startNextMove() {
+                if (moveQueue.length === 0) return;
+
+                currentMove = moveQueue.shift();
+                isAnimating = true;
+                animProgress = 0;
+
+                // Сбрасываем pivot и прикрепляем нужные 9 кубиков
+                pivot.rotation.set(0, 0, 0);
+                pivot.position.set(0, 0, 0);
+                pivot.updateMatrixWorld();
+
+                const activeCubies = cubies.filter(c => Math.round(c.position[currentMove.axis]) === currentMove.layer);
+                activeCubies.forEach(c => pivot.attach(c));
+
+                // Звук поворота
+                sound.playClick(currentMove.isScramble ? 1.25 : 1.0);
+            }
+            // Очищаем подсветку при завершении или отмене поворота
+            // Очищаем состояние после завершения или отмены поворота
+            function finishCurrentMove() {
+                pivot.rotation[currentMove.axis] = currentMove.angle;
+                pivot.updateMatrixWorld();
+
+                // Возвращаем кубики обратно в cubeGroup и округляем позиции/кватернионы
+                const children = [...pivot.children];
+                children.forEach(c => {
+                    cubeGroup.attach(c);
+                    c.position.x = Math.round(c.position.x);
+                    c.position.y = Math.round(c.position.y);
+                    c.position.z = Math.round(c.position.z);
+
+                    // Выравниваем вращение строго по 90 градусам
+                    const euler = new THREE.Euler().setFromQuaternion(c.quaternion, 'XYZ');
+                    euler.x = Math.round(euler.x / (Math.PI / 2)) * (Math.PI / 2);
+                    euler.y = Math.round(euler.y / (Math.PI / 2)) * (Math.PI / 2);
+                    euler.z = Math.round(euler.z / (Math.PI / 2)) * (Math.PI / 2);
+                    c.quaternion.setFromEuler(euler);
+                });
+
+                // Обновляем историю и счетчики
+                if (!currentMove.isUndo && !currentMove.isAutoSolve) {
+                    // Оптимизация истории: если ход отменяет предыдущий, просто удаляем его
+                    if (moveHistory.length > 0 && moveHistory[moveHistory.length - 1] === getInverseMove(currentMove.notation)) {
+                        moveHistory.pop();
+                    } else {
+                        moveHistory.push(currentMove.notation);
+                    }
+                }
+
+                if (!currentMove.isScramble && !currentMove.isAutoSolve) {
+                    if (gameState === STATE.READY) {
+                        setGameState(STATE.PLAYING);
+                        lastTimerTick = performance.now();
+                    }
+                    if (gameState === STATE.PAUSED) {
+                        setGameState(STATE.PLAYING);
+                        lastTimerTick = performance.now();
+                    }
+                    if (gameState === STATE.PLAYING || gameState === STATE.IDLE) {
+                        moveCount++;
+                        updateStatsUI();
+                    }
+                }
+
+                isAnimating = false;
+                const finishedMove = currentMove;
+                currentMove = null;
+
+                // Проверяем завершение перемешивания или автосборки
+                if (moveQueue.length === 0) {
+                    if (finishedMove.isScramble) {
+                        setGameState(STATE.READY);
+                        showToast('Кубик перемешан! Сделайте первый ход');
+                    } else if (finishedMove.isAutoSolve) {
+                        moveHistory.length = 0;
+                        moveCount = 0;
+                        elapsedTime = 0;
+                        updateStatsUI();
+                        setGameState(STATE.IDLE);
+                        showToast('Автосборка завершена');
+                    } else {
+                        checkVictory();
+                    }
+                }
+            }
+
+            // Проверка, собран ли кубик полностью (все 6 граней одноцветны)
+            function isCubeSolved() {
+                // Проверяем ориентацию и позицию каждого кубика относительно центральных
+                // Самый надежный метод: проверить, что все наклейки смотрящие в +X, -X, +Y, -Y, +Z, -Z имеют одинаковый цвет
+                const faceColors = {
+                    px: null, nx: null,
+                    py: null, ny: null,
+                    pz: null, nz: null
+                };
+
+                const worldNormal = new THREE.Vector3();
+                const quat = new THREE.Quaternion();
+
+                for (let i = 0; i < cubies.length; i++) {
+                    const cubie = cubies[i];
+                    cubie.getWorldQuaternion(quat);
+
+                    for (let j = 0; j < cubie.children.length; j++) {
+                        const sticker = cubie.children[j];
+                        // Локальная нормаль PlaneGeometry направлена по +Z
+                        worldNormal.set(0, 0, 1).applyQuaternion(sticker.quaternion).applyQuaternion(quat);
+
+                        const colorHex = sticker.material.color.getHex();
+                        let dir = null;
+
+                        if (worldNormal.x > 0.8) dir = 'px';
+                        else if (worldNormal.x < -0.8) dir = 'nx';
+                        else if (worldNormal.y > 0.8) dir = 'py';
+                        else if (worldNormal.y < -0.8) dir = 'ny';
+                        else if (worldNormal.z > 0.8) dir = 'pz';
+                        else if (worldNormal.z < -0.8) dir = 'nz';
+
+                        if (dir) {
+                            if (faceColors[dir] === null) {
+                                faceColors[dir] = colorHex;
+                            } else if (faceColors[dir] !== colorHex) {
+                                return false;
+                            }
+                        }
+                    }
+                }
+                return true;
+            }
+
+            function checkVictory() {
+                if (gameState === STATE.PLAYING && isCubeSolved()) {
+                    setGameState(STATE.IDLE);
+                    sound.playWin();
+                    saveAndShowVictory();
+                }
+            }
+
+            // --- 5. УПРАВЛЕНИЕ ПЕРЕТАСКИВАНИЕМ ПО КУБИКУ (RAYCASTING) ---
+            const raycaster = new THREE.Raycaster();
+            const pointer = new THREE.Vector2();
+
+            let isDraggingCube = false;
+            let dragStartPoint = new THREE.Vector2();
+            let intersectedCubie = null;
+            let intersectedNormal = null;
+            let activePointerId = null;
+
+            function updatePointerCoords(clientX, clientY) {
+                pointer.x = (clientX / window.innerWidth) * 2 - 1;
+                pointer.y = -(clientY / window.innerHeight) * 2 + 1;
+            }
+
+            function onPointerDown(e) {
+                cameraResetActive = false;
+                if (gameState === STATE.SCRAMBLING || gameState === STATE.SOLVING) return;
+
+                // Если зажата правая кнопка мыши — всегда вращаем камеру
+                if (e.pointerType === 'mouse' && e.button !== 0) {
+                    isDraggingCube = false;
+                    controls.enabled = true;
+                    return;
+                }
+
+                // Если уже активен другой палец (мультитач), передаем управление камере
+                if (activePointerId !== null && e.pointerId !== activePointerId) {
+                    isDraggingCube = false;
+                    intersectedCubie = null;
+                    activePointerId = null;
+                    controls.enabled = true;
+                    return;
+                }
+
+                updatePointerCoords(e.clientX, e.clientY);
+                raycaster.setFromCamera(pointer, camera);
+
+                const intersects = raycaster.intersectObjects(cubies, true);
+                if (intersects.length > 0) {
+                    // Попали в кубик — жестко блокируем камеру до полного отпускания пальца/кнопки
+                    e.stopImmediatePropagation();
+                    controls.enabled = false;
+                    isDraggingCube = true;
+                    activePointerId = e.pointerId;
+                    dragStartPoint.set(e.clientX, e.clientY);
+
+                    // Находим сам меш кубика и мировую нормаль грани
+                    let hitObj = intersects[0].object;
+                    while (hitObj.parent && hitObj.parent !== cubeGroup && hitObj.parent !== pivot) {
+                        hitObj = hitObj.parent;
+                    }
+                    intersectedCubie = hitObj;
+
+                    const normalMatrix = new THREE.Matrix3().getNormalMatrix(intersects[0].object.matrixWorld);
+                    intersectedNormal = intersects[0].face.normal.clone().applyMatrix3(normalMatrix).round();
+                } else {
+                    isDraggingCube = false;
+                    activePointerId = null;
+                    controls.enabled = true;
+                }
+            }
+
+            function onPointerMove(e) {
+                if (!isDraggingCube || e.pointerId !== activePointerId) return;
+                e.stopImmediatePropagation();
+
+                if (!intersectedCubie || !intersectedNormal) return;
+
+                const dx = e.clientX - dragStartPoint.x;
+                const dy = e.clientY - dragStartPoint.y;
+
+                // Порог чувствительности свайпа (16 пикселей)
+                if (Math.hypot(dx, dy) < 16) return;
+
+                // Определяем направление свайпа в 3D пространстве
+                handleCubeSwipe(dx, dy);
+
+                // Сбрасываем захват грани, но оставляем камеру заблокированной до pointerup
+                intersectedCubie = null;
+                intersectedNormal = null;
+            }
+
+            function onPointerUp(e) {
+                if (activePointerId !== null && e.pointerId !== activePointerId) return;
+                isDraggingCube = false;
+                intersectedCubie = null;
+                intersectedNormal = null;
+                activePointerId = null;
+                controls.enabled = true;
+            }
+
+            // Математика преобразования 2D свайпа по грани в точный поворот слоя
+            function handleCubeSwipe(dx, dy) {
+                if (moveQueue.length > 1) return; // Защита от спама
+
+                // Возможные оси вращения перпендикулярны нормали кликнутой грани
+                const axes = ['x', 'y', 'z'].filter(a => Math.abs(intersectedNormal[a]) < 0.5);
+
+                // Используем центр кликнутого кубика, спроецированный в экранные пиксели
+                const worldOrigin = new THREE.Vector3();
+                intersectedCubie.getWorldPosition(worldOrigin);
+                const screenOrigin = worldOrigin.clone().project(camera);
+                const ox = (screenOrigin.x + 1) * 0.5 * window.innerWidth;
+                const oy = (-screenOrigin.y + 1) * 0.5 * window.innerHeight;
+
+                let bestAxis = null;
+                let bestDir = 1;
+                let maxAlignment = -1;
+
+                const swipeVec = new THREE.Vector2(dx, dy).normalize();
+
+                axes.forEach(rotAxis => {
+                    // Единичный вектор оси вращения
+                    const axisVec = new THREE.Vector3(
+                        rotAxis === 'x' ? 1 : 0,
+                        rotAxis === 'y' ? 1 : 0,
+                        rotAxis === 'z' ? 1 : 0
+                    );
+
+                    // Мгновенная линейная скорость точки на грани при положительном повороте (+angle): v = axis × normal
+                    const tangent = new THREE.Vector3().crossVectors(axisVec, intersectedNormal).normalize();
+                    const worldTarget = worldOrigin.clone().addScaledVector(tangent, 0.5);
+                    const screenTarget = worldTarget.project(camera);
+
+                    const tx = (screenTarget.x + 1) * 0.5 * window.innerWidth;
+                    const ty = (-screenTarget.y + 1) * 0.5 * window.innerHeight;
+
+                    const screenDir = new THREE.Vector2(tx - ox, ty - oy);
+                    if (screenDir.lengthSq() < 1e-6) return;
+                    screenDir.normalize();
+
+                    const dot = swipeVec.dot(screenDir);
+                    if (Math.abs(dot) > maxAlignment) {
+                        maxAlignment = Math.abs(dot);
+                        bestAxis = rotAxis;
+                        bestDir = dot > 0 ? 1 : -1;
+                    }
+                });
+
+                if (bestAxis) {
+                    const layerCoord = Math.round(intersectedCubie.position[bestAxis]);
+                    const angle = bestDir * (Math.PI / 2);
+
+                    // Находим подходящую нотацию или выполняем прямой поворот (включая средний слой M, E, S)
+                    const notation = findNotation(bestAxis, layerCoord, angle);
+                    if (notation) {
+                        enqueueMove(notation);
+                    } else {
+                        // Поддержка средних слоев при свайпе
+                        moveQueue.push({
+                            notation: 'MID',
+                            axis: bestAxis,
+                            layer: layerCoord,
+                            angle: angle,
+                            duration: 0.22,
+                            isScramble: false,
+                            isUndo: false,
+                            isAutoSolve: false
+                        });
+                    }
+                }
+            }
+
+            function findNotation(axis, layer, angle) {
+                for (const [key, def] of Object.entries(MOVE_DEFS)) {
+                    if (def.axis === axis && def.layer === layer && Math.sign(def.angle) === Math.sign(angle)) {
+                        return key;
+                    }
+                }
+                return null;
+            }
+
+            const domElem = renderer.domElement;
+            // Используем capture: true, чтобы перехватывать нажатие по кубику раньше OrbitControls
+            domElem.addEventListener('pointerdown', onPointerDown, { capture: true });
+            window.addEventListener('pointermove', onPointerMove, { capture: true });
+            window.addEventListener('pointerup', onPointerUp, { capture: true });
+            window.addEventListener('pointercancel', onPointerUp, { capture: true });
+            domElem.addEventListener('contextmenu', e => e.preventDefault());
+
+            // --- 6. КЛАВИАТУРНОЕ УПРАВЛЕНИЕ (ГРАНИ + КАМЕРА) ---
+            const cameraOrbitStep = new THREE.Spherical();
+            const cameraOffset = new THREE.Vector3();
+
+            function rotateCameraByAngles(deltaTheta, deltaPhi) {
+                cameraResetActive = false;
+                cameraOffset.copy(camera.position).sub(controls.target);
+                cameraOrbitStep.setFromVector3(cameraOffset);
+                cameraOrbitStep.theta += deltaTheta;
+                cameraOrbitStep.phi = Math.max(0.1, Math.min(Math.PI - 0.1, cameraOrbitStep.phi + deltaPhi));
+                cameraOffset.setFromSpherical(cameraOrbitStep);
+                camera.position.copy(controls.target).add(cameraOffset);
+                camera.lookAt(controls.target);
+            }
+
+            window.addEventListener('keydown', (e) => {
+                if (e.ctrlKey || e.metaKey) {
+                    if (e.key.toLowerCase() === 'z') {
+                        e.preventDefault();
+                        triggerUndo();
+                    }
+                    return;
+                }
+
+                // Стрелки клавиатуры для вращения камеры вокруг кубика
+                if (e.key === 'ArrowLeft') { e.preventDefault(); rotateCameraByAngles(-0.18, 0); return; }
+                if (e.key === 'ArrowRight') { e.preventDefault(); rotateCameraByAngles(0.18, 0); return; }
+                if (e.key === 'ArrowUp') { e.preventDefault(); rotateCameraByAngles(0, -0.18); return; }
+                if (e.key === 'ArrowDown') { e.preventDefault(); rotateCameraByAngles(0, 0.18); return; }
+
+                const key = e.key.toUpperCase();
+                if (['U', 'D', 'L', 'R', 'F', 'B'].includes(key)) {
+                    if (gameState === STATE.SCRAMBLING || gameState === STATE.SOLVING) return;
+                    const move = e.shiftKey ? key + "'" : key;
+                    enqueueMove(move);
+                } else if (e.code === 'Space') {
+                    e.preventDefault();
+                    if (gameState === STATE.IDLE) triggerScramble();
+                }
+            });
+
+            // --- 7. ИГРОВЫЕ ДЕЙСТВИЯ (Scramble, Reset, Undo, Solve, Pause) ---
+            function triggerScramble() {
+                if (gameState === STATE.SCRAMBLING || gameState === STATE.SOLVING) return;
+
+                // Очищаем очередь и сбрасываем текущую статистику
+                moveQueue.length = 0;
+                moveHistory.length = 0;
+                moveCount = 0;
+                elapsedTime = 0;
+                updateStatsUI();
+
+                setGameState(STATE.SCRAMBLING);
+
+                const faces = ['U', 'D', 'L', 'R', 'F', 'B'];
+                const modifiers = ['', "'"];
+                let lastFace = '';
+
+                // Генерируем 20 случайных ходов без повторения одной грани подряд
+                for (let i = 0; i < 20; i++) {
+                    let face;
+                    do {
+                        face = faces[Math.floor(Math.random() * faces.length)];
+                    } while (face === lastFace);
+                    lastFace = face;
+
+                    const mod = modifiers[Math.floor(Math.random() * modifiers.length)];
+                    enqueueMove(face + mod, { duration: 0.085, isScramble: true });
+                }
+            }
+
+            function triggerReset() {
+                if (isAnimating || gameState === STATE.SCRAMBLING || gameState === STATE.SOLVING) return;
+
+                moveQueue.length = 0;
+                moveHistory.length = 0;
+                moveCount = 0;
+                elapsedTime = 0;
+
+                // Возвращаем все кубики на исходные позиции
+                cubies.forEach(c => {
+                    c.position.copy(c.userData.homePos);
+                    c.rotation.set(0, 0, 0);
+                });
+
+                sound.playClick(0.8);
+                updateStatsUI();
+                setGameState(STATE.IDLE);
+                showToast('Кубик сброшен');
+            }
+
+            function triggerUndo() {
+                if (isAnimating || gameState === STATE.SCRAMBLING || gameState === STATE.SOLVING) return;
+                if (moveHistory.length === 0) {
+                    showToast('Нет ходов для отмены');
+                    return;
+                }
+
+                const lastMove = moveHistory.pop();
+                // Если это был обычный ход, инвертируем его
+                const inv = getInverseMove(lastMove);
+                if (MOVE_DEFS[inv]) {
+                    enqueueMove(inv, { duration: 0.18, isUndo: true });
+                    if (moveCount > 0) {
+                        moveCount--;
+                        updateStatsUI();
+                    }
+                }
+            }
+
+            function triggerAutoSolve() {
+                if (isAnimating || gameState === STATE.SCRAMBLING || gameState === STATE.SOLVING) return;
+                if (isCubeSolved()) {
+                    showToast('Кубик уже собран!');
+                    return;
+                }
+
+                if (moveHistory.length === 0) {
+                    triggerReset();
+                    return;
+                }
+
+                setGameState(STATE.SOLVING);
+                showToast('Запущена автосборка...');
+
+                // Откатываем всю историю ходов в обратном порядке
+                while (moveHistory.length > 0) {
+                    const m = moveHistory.pop();
+                    const inv = getInverseMove(m);
+                    if (MOVE_DEFS[inv]) {
+                        enqueueMove(inv, { duration: 0.11, isAutoSolve: true });
+                    }
+                }
+            }
+
+            function togglePause() {
+                if (gameState === STATE.PLAYING) {
+                    setGameState(STATE.PAUSED);
+                    showToast('Таймер на паузе');
+                } else if (gameState === STATE.PAUSED) {
+                    lastTimerTick = performance.now();
+                    setGameState(STATE.PLAYING);
+                    showToast('Таймер продолжен');
+                }
+            }
+
+            // --- 8. UI, ТАЙМЕР И РЕКОРДЫ (localStorage) ---
+            const timerEl = document.getElementById('timer-display');
+            const movesEl = document.getElementById('moves-display');
+            const bestEl = document.getElementById('best-display');
+            const statusTextEl = document.getElementById('status-text');
+            const statusDotEl = document.getElementById('status-dot');
+
+            let bestTimeMs = parseInt(localStorage.getItem('rubik_best_time_ms') || '0', 10);
+            if (bestTimeMs > 0) {
+                bestEl.textContent = formatTime(bestTimeMs);
+            }
+
+            function formatTime(ms) {
+                const totalSeconds = Math.floor(ms / 1000);
+                const minutes = Math.floor(totalSeconds / 60);
+                const seconds = totalSeconds % 60;
+                const centiseconds = Math.floor((ms % 1000) / 10);
+                return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}.${String(centiseconds).padStart(2, '0')}`;
+            }
+
+            function updateStatsUI() {
+                timerEl.textContent = formatTime(elapsedTime);
+                movesEl.textContent = moveCount;
+            }
+
+            function setGameState(newState) {
+                gameState = newState;
+                const iconPause = document.getElementById('icon-pause');
+                const iconPlay = document.getElementById('icon-play');
+
+                iconPause.classList.remove('hidden');
+                iconPlay.classList.add('hidden');
+
+                switch (newState) {
+                    case STATE.IDLE:
+                        statusTextEl.textContent = isCubeSolved() ? 'Собран' : 'Свободный режим';
+                        statusDotEl.className = 'w-3 h-3 rounded-full bg-emerald-400 shadow-[0_0_10px_#34d399]';
+                        break;
+                    case STATE.SCRAMBLING:
+                        statusTextEl.textContent = 'Перемешивание...';
+                        statusDotEl.className = 'w-3 h-3 rounded-full bg-sky-400 animate-ping';
+                        break;
+                    case STATE.READY:
+                        statusTextEl.textContent = 'Готов (сделайте ход)';
+                        statusDotEl.className = 'w-3 h-3 rounded-full bg-amber-400 shadow-[0_0_10px_#fbbf24]';
+                        break;
+                    case STATE.PLAYING:
+                        statusTextEl.textContent = 'Идет сборка';
+                        statusDotEl.className = 'w-3 h-3 rounded-full bg-rose-500 shadow-[0_0_10px_#f43f5e]';
+                        break;
+                    case STATE.PAUSED:
+                        statusTextEl.textContent = 'Пауза';
+                        statusDotEl.className = 'w-3 h-3 rounded-full bg-slate-400';
+                        iconPause.classList.add('hidden');
+                        iconPlay.classList.remove('hidden');
+                        break;
+                    case STATE.SOLVING:
+                        statusTextEl.textContent = 'Автосборка...';
+                        statusDotEl.className = 'w-3 h-3 rounded-full bg-indigo-400 animate-pulse';
+                        break;
+                }
+            }
+
+            let toastTimeout;
+            function showToast(text) {
+                const toast = document.getElementById('toast-msg');
+                toast.textContent = text;
+                toast.classList.remove('opacity-0');
+                clearTimeout(toastTimeout);
+                toastTimeout = setTimeout(() => {
+                    toast.classList.add('opacity-0');
+                }, 2200);
+            }
+
+            function saveAndShowVictory() {
+                const modal = document.getElementById('victory-modal');
+                document.getElementById('victory-time').textContent = formatTime(elapsedTime);
+                document.getElementById('victory-moves').textContent = moveCount;
+
+                let isNewRecord = false;
+                if (elapsedTime > 0 && (bestTimeMs === 0 || elapsedTime < bestTimeMs)) {
+                    bestTimeMs = Math.floor(elapsedTime);
+                    localStorage.setItem('rubik_best_time_ms', bestTimeMs.toString());
+                    bestEl.textContent = formatTime(bestTimeMs);
+                    isNewRecord = true;
+                }
+
+                document.getElementById('victory-best').textContent = formatTime(bestTimeMs);
+                document.getElementById('victory-subtitle').textContent = isNewRecord
+                    ? '🎉 Новый личный рекорд!'
+                    : 'Кубик успешно восстановлен!';
+
+                modal.classList.remove('hidden');
+                modal.classList.add('flex');
+            }
+
+            // Привязка кнопок интерфейса
+            document.getElementById('btn-scramble').addEventListener('click', triggerScramble);
+            document.getElementById('btn-reset').addEventListener('click', triggerReset);
+            document.getElementById('btn-undo').addEventListener('click', triggerUndo);
+            document.getElementById('btn-solve').addEventListener('click', triggerAutoSolve);
+            document.getElementById('btn-pause').addEventListener('click', togglePause);
+            document.getElementById('btn-center-view').addEventListener('click', () => {
+                cameraResetActive = true;
+                sound.playClick(1.15);
+                showToast('Ракурс центрирован');
+            });
+
+            // Кнопка поделиться результатом в модальном окне победы
+            document.getElementById('btn-share-result').addEventListener('click', () => {
+                const text = `🧊 Я собрал 3D Кубик Рубика за ${formatTime(elapsedTime)} (${moveCount} ходов)! Попробуй побить мой результат!`;
+                const tempInput = document.createElement('textarea');
+                tempInput.value = text;
+                document.body.appendChild(tempInput);
+                tempInput.select();
+                try {
+                    document.execCommand('copy');
+                    showToast('Результат скопирован в буфер обмена!');
+                } catch (err) {
+                    showToast('Не удалось скопировать текст');
+                }
+                document.body.removeChild(tempInput);
+            });
+
+            // Кнопки ручных поворотов (U, D, L, R, F, B)
+            document.querySelectorAll('.move-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    if (gameState === STATE.SCRAMBLING || gameState === STATE.SOLVING) return;
+                    const move = btn.getAttribute('data-move');
+                    if (move) enqueueMove(move);
+                });
+            });
+
+            // Свернуть / развернуть панель кнопок
+            const padGrid = document.getElementById('manual-pad-grid');
+            const btnTogglePad = document.getElementById('btn-toggle-pad');
+            let isPadCollapsed = false;
+            btnTogglePad.addEventListener('click', () => {
+                isPadCollapsed = !isPadCollapsed;
+                padGrid.classList.toggle('hidden', isPadCollapsed);
+                btnTogglePad.textContent = isPadCollapsed ? 'Развернуть' : 'Свернуть';
+            });
+
+            // Переключатель звука
+            document.getElementById('btn-sound').addEventListener('click', () => {
+                sound.enabled = !sound.enabled;
+                document.getElementById('icon-sound-on').classList.toggle('hidden', !sound.enabled);
+                document.getElementById('icon-sound-off').classList.toggle('hidden', sound.enabled);
+                if (sound.enabled) sound.playClick(1.2);
+            });
+
+            // Модальные окна
+            const victoryModal = document.getElementById('victory-modal');
+            document.getElementById('btn-close-victory').addEventListener('click', () => {
+                victoryModal.classList.add('hidden');
+                victoryModal.classList.remove('flex');
+            });
+            document.getElementById('btn-play-again').addEventListener('click', () => {
+                victoryModal.classList.add('hidden');
+                victoryModal.classList.remove('flex');
+                triggerScramble();
+            });
+
+            const helpModal = document.getElementById('help-modal');
+            document.getElementById('btn-help').addEventListener('click', () => {
+                helpModal.classList.remove('hidden');
+                helpModal.classList.add('flex');
+            });
+            ['btn-close-help', 'btn-ok-help'].forEach(id => {
+                document.getElementById(id).addEventListener('click', () => {
+                    helpModal.classList.add('hidden');
+                    helpModal.classList.remove('flex');
+                });
+            });
+
+            // --- 9. АДАПТИВНОСТЬ ПРИ ИЗМЕНЕНИИ ОКНА ---
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+                renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            });
+
+            // --- 10. ГЛАВНЫЙ ЦИКЛ РЕНДЕРА И АНИМАЦИИ (60 FPS) ---
+            // Плавная функция интерполяции (Ease Out Cubic)
+            function easeOutCubic(t) {
+                return 1 - Math.pow(1 - t, 3);
+            }
+
+            let prevFrameTime = performance.now();
+
+            function animate(now) {
+                requestAnimationFrame(animate);
+
+                const dt = Math.min((now - prevFrameTime) / 1000, 0.1); // Защита от скачков при сворачивании вкладки
+                prevFrameTime = now;
+
+                // Обновление таймера игры
+                if (gameState === STATE.PLAYING) {
+                    elapsedTime += now - lastTimerTick;
+                    lastTimerTick = now;
+                    timerEl.textContent = formatTime(elapsedTime);
+                }
+
+                // Обработка очереди анимации поворота слоя
+                if (!isAnimating && moveQueue.length > 0) {
+                    startNextMove();
+                }
+
+                if (isAnimating && currentMove) {
+                    animProgress += dt / currentMove.duration;
+                    if (animProgress >= 1) {
+                        finishCurrentMove();
+                    } else {
+                        const eased = easeOutCubic(animProgress);
+                        pivot.rotation[currentMove.axis] = currentMove.angle * eased;
+                    }
+                }
+
+                // Плавное центрирование камеры при нажатии кнопки
+                if (cameraResetActive) {
+                    camera.position.lerp(DEFAULT_CAM_POS, 0.12);
+                    controls.target.lerp(new THREE.Vector3(0, 0, 0), 0.12);
+                    if (camera.position.distanceTo(DEFAULT_CAM_POS) < 0.02) {
+                        camera.position.copy(DEFAULT_CAM_POS);
+                        cameraResetActive = false;
+                    }
+                }
+
+                controls.update();
+                renderer.render(scene, camera);
+            }
+
+            // Запуск рендер-лупа
+            requestAnimationFrame(animate);
+        };
+    </script>
+</body>
+</html>
